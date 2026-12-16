@@ -2,20 +2,28 @@ import sqlite3
 import typing as tp
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from anyio import CapacityLimiter, to_thread
 
+if TYPE_CHECKING:
+    from typing_extensions import Self
 
-class Connection:
-    def __init__(self, _real_connection: sqlite3.Connection) -> None:
-        self._real_connection = _real_connection
-        self._limiter = CapacityLimiter(1)
 
-    async def __aenter__(self) -> "Connection":
+class AsyncManagerMixin:
+    close: tp.Callable[[], tp.Awaitable[None]]
+
+    async def __aenter__(self) -> "Self":
         return self
 
     async def __aexit__(self, *args: tp.Any, **kwargs: tp.Any) -> None:
         return await self.close()
+
+
+class Connection(AsyncManagerMixin):
+    def __init__(self, _real_connection: sqlite3.Connection) -> None:
+        self._real_connection = _real_connection
+        self._limiter = CapacityLimiter(1)
 
     async def close(self) -> None:
         return await to_thread.run_sync(
@@ -62,7 +70,7 @@ class Connection:
         return Cursor(real_cursor, self._limiter)
 
 
-class Cursor:
+class Cursor(AsyncManagerMixin):
     def __init__(self, real_cursor: sqlite3.Cursor, limiter: CapacityLimiter) -> None:
         self._real_cursor = real_cursor
         self._limiter = limiter
